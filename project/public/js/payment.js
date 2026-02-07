@@ -66,7 +66,7 @@ document.addEventListener('DOMContentLoaded', function() {
           paymentStatus.innerHTML = 'Initializing payment...';
           paymentStatus.className = 'payment-status-processing';
         }
-        
+/*        
         // Create payment order
         const response = await fetch('/api/payments/pay', {
           method: 'POST',
@@ -96,7 +96,38 @@ document.addEventListener('DOMContentLoaded', function() {
           
           throw new Error(errorData.message || 'Payment initialization failed');
         }
-        
+ */       
+      const response = await fetch('/api/payments/pay', {
+          method: 'POST',
+          headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ amount: 2000 })
+   });
+
+    if (!response.ok) {
+    let errorMessage = "Payment initialization failed";
+
+    try {
+        const errorData = await response.json();
+
+        if (errorData.isPremium) {
+            paymentStatus.innerHTML = "You are already a premium user!";
+            paymentStatus.className = "payment-status-success";
+            setTimeout(() => {
+                window.location.href = "/expenses.html";
+            }, 1500);
+            return;
+        }
+
+        errorMessage = errorData.message || errorMessage;
+    } catch (e) {
+        console.error("Backend returned non-JSON error");
+    }
+
+    throw new Error(errorMessage);
+}
         const data = await response.json();
         const paymentSessionId = data.paymentSessionId;
         const orderId = data.orderId;

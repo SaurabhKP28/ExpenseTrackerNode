@@ -1,113 +1,136 @@
-const { User, Expense } = require('../models');
-const sequelize = require('../config/database');
-const { Op } = require('sequelize');
-const { Parser } = require('json2csv');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
+const User = require("../models/User");
+const Expense = require("../models/Expense");
 
+const { Parser } = require("json2csv");
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
 
-// Get leaderboard (users with highest total expenses)
-exports.getLeaderboard = async (req, res) => {
+// Leaderboard
+const getLeaderboard = async (req, res) => {
   try {
-    const leaderboard = await User.findAll({
-      attributes: ['id', 'name', 'totalExpense'],
-      order: [['totalExpense', 'DESC']],
-      limit: 10
-    });
-    
+    const leaderboard = await User.find(
+      {},
+      {
+        name: 1,
+        totalExpense: 1,
+      }
+    )
+      .sort({ totalExpense: -1 })
+      .limit(10);
+
     res.status(200).json(leaderboard);
   } catch (error) {
-    console.error('Error fetching leaderboard:', error);
+    console.error("Leaderboard Error:", error);
+
     res.status(500).json({
       success: false,
-      message: 'Error fetching leaderboard',
-      error: error.message
+      message: "Error fetching leaderboard",
+      error: error.message,
     });
   }
 };
 
-
-// Generate detailed expense report
-exports.generateReport = async (req, res) => {
+// Generate Expense Report
+const generateReport = async (req, res) => {
   try {
-    const userId = req.user.id;
-    const { timeframe } = req.query; // daily, weekly, monthly
-    
-    let dateCondition = {};
+    const userId = req.user._id;
+    const { timeframe } = req.query;
+
+    const dateFilter = {};
     const now = new Date();
-    
-    if (timeframe === 'daily') {
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      dateCondition = {
-        createdAt: {
-          [Op.gte]: today
-        }
+
+    if (timeframe === "daily") {
+      dateFilter.createdAt = {
+        $gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()),
       };
-    } else if (timeframe === 'weekly') {
-      const lastWeek = new Date(now);
+    } else if (timeframe === "weekly") {
+      const lastWeek = new Date();
       lastWeek.setDate(lastWeek.getDate() - 7);
-      dateCondition = {
-        createdAt: {
-          [Op.gte]: lastWeek
-        }
+
+      dateFilter.createdAt = {
+        $gte: lastWeek,
       };
-    } else if (timeframe === 'monthly') {
-      const lastMonth = new Date(now);
+    } else if (timeframe === "monthly") {
+      const lastMonth = new Date();
       lastMonth.setMonth(lastMonth.getMonth() - 1);
-      dateCondition = {
-        createdAt: {
-          [Op.gte]: lastMonth
-        }
+
+      dateFilter.createdAt = {
+        $gte: lastMonth,
       };
     }
-    
-    // Get detailed expenses
-    const expenses = await Expense.findAll({
-      where: {
-        UserId: userId,
-        ...dateCondition
+
+    // Get Expenses
+    const expenses = await Expense.find({
+      user: userId,
+      ...dateFilter,
+    }).sort({ createdAt: -1 });
+
+    // Category Totals
+    const categoryTotals = await Expense.aggregate([
+      {
+        $match: {
+          user: userId,
+          ...dateFilter,
+        },
       },
-      order: [['createdAt', 'DESC']]
-    });
-    
-    // Get category totals
-    const categoryTotals = await Expense.findAll({
-      attributes: [
-        'category',
-        [sequelize.fn('sum', sequelize.col('amount')), 'total']
-      ],
-      where: {
-        UserId: userId,
-        ...dateCondition
+      {
+        $group: {
+          _id: "$category",
+          total: {
+            $sum: "$amount",
+          },
+        },
       },
-      group: ['category']
-    });
-    
-    // Get total amount
-    const totalAmount = await Expense.sum('amount', {
-      where: {
-        UserId: userId,
-        ...dateCondition
-      }
-    });
-    
+      {
+        $project: {
+          _id: 0,
+          category: "$_id",
+          total: 1,
+        },
+      },
+    ]);
+
+    // Total Amount
+    const totalResult = await Expense.aggregate([
+      {
+        $match: {
+          user: userId,
+          ...dateFilter,
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalAmount: {
+            $sum: "$amount",
+          },
+        },
+      },
+    ]);
+
+    const totalAmount =
+      totalResult.length > 0 ? totalResult[0].totalAmount : 0;
+
     res.status(200).json({
-      expenses,
-      categoryTotals,
+      success: true,
+      timeframe,
       totalAmount,
-      timeframe
+      categoryTotals,
+      expenses,
     });
-    
   } catch (error) {
-    console.error('Error generating report:', error);
+    console.error("Generate Report Error:", error);
+
     res.status(500).json({
       success: false,
-      message: 'Error generating report',
-      error: error.message
+      message: "Error generating report",
+      error: error.message,
     });
   }
 };
 
-
-
+module.exports = {
+  getLeaderboard,
+  generateReport,
+};

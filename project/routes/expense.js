@@ -1,42 +1,32 @@
 const express = require("express");
 const router = express.Router();
-const { Expense, User, sequelize } = require("../models");
+const { Expense, User } = require("../models");
 const authenticateToken = require("../middleware/auth");
 const premiumController = require('../controllers/premiumController');
 
-
-// Add an expense (with transaction)
+// Add an expense
 router.post("/", authenticateToken, async (req, res) => {
-    const t = await sequelize.transaction();
     try {
         const { amount, category, description, frequency } = req.body;
 
         if (!amount || !category) {
-            await t.rollback();
             return res.status(400).json({ error: "Amount and category are required" });
         }
 
         const expense = await Expense.create({
-            UserId: req.user.id,
-            amount,
+            user: req.user._id,
+            amount: parseFloat(amount),
             category,
             description,
             frequency
-        }, { transaction: t });
+        });
 
-        const user = await User.findByPk(req.user.id, { transaction: t });
+        await User.findByIdAndUpdate(req.user._id, {
+            $inc: { totalExpense: parseFloat(amount) }
+        });
 
-        const updatedTotal = parseFloat(user.totalExpense || 0) + parseFloat(amount);
-
-        await User.update(
-            { totalExpense: updatedTotal },
-            { where: { id: req.user.id }, transaction: t }
-        );
-
-        await t.commit();
         res.status(201).json(expense);
     } catch (error) {
-        await t.rollback();
         console.error("Error adding expense:", error);
         res.status(500).json({ error: "Failed to add expense" });
     }
@@ -49,12 +39,11 @@ router.get("/", authenticateToken, async (req, res) => {
         const limit = parseInt(req.query.limit) || 10;
         const offset = (page - 1) * limit;
 
-        const { count, rows } = await Expense.findAndCountAll({
-            where: { UserId: req.user.id },
-            order: [["createdAt", "DESC"]],
-            limit,
-            offset
-        });
+        const count = await Expense.countDocuments({ user: req.user._id });
+        const rows = await Expense.find({ user: req.user._id })
+            .sort({ createdAt: -1 })
+            .skip(offset)
+            .limit(limit);
 
         res.json({
             expenses: rows,
@@ -73,15 +62,13 @@ router.put("/:id", authenticateToken, async (req, res) => {
     const { id } = req.params;
     const { amount, category, description, frequency } = req.body;
 
-    const t = await sequelize.transaction();
     try {
         const expense = await Expense.findOne({
-            where: { id, UserId: req.user.id },
-            transaction: t
+            _id: id,
+            user: req.user._id
         });
 
         if (!expense) {
-            await t.rollback();
             return res.status(404).json({ message: 'Expense not found or unauthorized' });
         }
 
@@ -94,22 +81,16 @@ router.put("/:id", authenticateToken, async (req, res) => {
         expense.description = description;
         expense.frequency = frequency;
 
-        await expense.save({ transaction: t });
+        await expense.save();
 
         if (difference !== 0) {
-            const user = await User.findByPk(req.user.id, { transaction: t });
-            const updatedTotal = parseFloat(user.totalExpense || 0) + difference;
-
-            await User.update(
-                { totalExpense: updatedTotal },
-                { where: { id: req.user.id }, transaction: t }
-            );
+            await User.findByIdAndUpdate(req.user._id, {
+                $inc: { totalExpense: difference }
+            });
         }
 
-        await t.commit();
         res.status(200).json(expense);
     } catch (error) {
-        await t.rollback();
         console.error("Error updating expense:", error);
         res.status(500).json({ error: "Failed to update expense" });
     }
@@ -117,32 +98,24 @@ router.put("/:id", authenticateToken, async (req, res) => {
 
 // Delete an expense
 router.delete("/:id", authenticateToken, async (req, res) => {
-    const t = await sequelize.transaction();
     try {
         const expense = await Expense.findOne({
-            where: { id: req.params.id, UserId: req.user.id },
-            transaction: t
+            _id: req.params.id,
+            user: req.user._id
         });
 
         if (!expense) {
-            await t.rollback();
             return res.status(404).json({ error: "Expense not found" });
         }
 
-        const user = await User.findByPk(req.user.id, { transaction: t });
-        const updatedTotal = parseFloat(user.totalExpense || 0) - parseFloat(expense.amount);
+        await User.findByIdAndUpdate(req.user._id, {
+            $inc: { totalExpense: -expense.amount }
+        });
 
-        await User.update(
-            { totalExpense: updatedTotal },
-            { where: { id: req.user.id }, transaction: t }
-        );
+        await Expense.findByIdAndDelete(req.params.id);
 
-        await expense.destroy({ transaction: t });
-
-        await t.commit();
         res.json({ message: "Expense deleted successfully" });
     } catch (error) {
-        await t.rollback();
         console.error("Error deleting expense:", error);
         res.status(500).json({ error: "Failed to delete expense" });
     }
@@ -151,8 +124,7 @@ router.delete("/:id", authenticateToken, async (req, res) => {
 // Generate report - Premium feature
 router.get('/report/:timeframe', authenticateToken, async (req, res) => {
     try {
-        const user = await User.findByPk(req.user.id);
-        if (!user.isPremium) {
+        if (!req.user.isPremium) {
             return res.status(403).json({ 
                 error: "Premium feature. Please upgrade to access reports." 
             });
@@ -166,6 +138,5 @@ router.get('/report/:timeframe', authenticateToken, async (req, res) => {
         res.status(500).json({ error: "Failed to generate report" });
     }
 });
-
 
 module.exports = router;

@@ -1,15 +1,12 @@
 const Expense = require('../models/Expense');
 
-const getExpenses = async (req, where = {}) => {
+const getExpenses = async (req, query = {}) => {
   const userId = req.user.id;
 
-  return await Expense.findAll({
-    where: {
-      UserId: userId,
-      ...where
-    },
-    order: [['createdAt', 'DESC']]
-  });
+  return await Expense.find({
+    user: userId,
+    ...query
+  }).sort({ createdAt: -1 });
 };
 
 module.exports = {

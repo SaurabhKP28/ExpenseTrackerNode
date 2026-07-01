@@ -9,9 +9,7 @@ const authenticate = require('../middleware/auth');
 // Get user profile
 router.get('/profile', authenticate, async (req, res) => {
   try {
-    const user = await User.findByPk(req.user.id, {
-      attributes: ['id', 'name', 'email', 'isPremium']
-    });
+    const user = await User.findById(req.user.id).select('name email isPremium');
     
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
@@ -32,7 +30,7 @@ router.post('/signup', async (req, res) => {
       return res.status(400).json({ error: 'All fields are required!' });
     }
 
-    const existingUser = await User.findOne({ where: { email } });
+    const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ error: 'User already exists with this email.' });
     }
@@ -61,7 +59,7 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: 'Email and password are required!' });
     }
 
-    const user = await User.findOne({ where: { email } });
+    const user = await User.findOne({ email });
     if (!user) {
       return res.status(401).json({ error: 'User not found. Please check your email.' });
     }

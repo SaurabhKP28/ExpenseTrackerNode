@@ -8,8 +8,7 @@ const { User } = require("../models");
 router.get("/", authenticateToken, async (req, res) => {
     try {
         // Check if user is premium
-        const user = await User.findByPk(req.user.id);
-        if (!user.isPremium) {
+        if (!req.user.isPremium) {
             return res.status(403).json({ 
                 error: "Premium feature. Please upgrade to access leaderboard." 
             });

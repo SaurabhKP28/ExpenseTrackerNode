@@ -1,8 +1,7 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const bcrypt = require('bcrypt');
-const { User } = require('../models');
-const { ForgotPasswordRequest } = require('../models/ForgotPasswordRequest');
+const { User, ForgotPasswordRequest } = require('../models');
 const SibApiV3Sdk = require('sib-api-v3-sdk');
 require('dotenv').config();
 
@@ -23,7 +22,7 @@ router.post('/forgotpassword', async (req, res) => {
       return res.status(400).json({ message: 'Email is required' });
     }
 
-    const user = await User.findOne({ where: { email } });
+    const user = await User.findOne({ email });
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
@@ -33,8 +32,8 @@ router.post('/forgotpassword', async (req, res) => {
     
     // Store reset request in the database
     await ForgotPasswordRequest.create({
-      id: resetToken,
-      UserId: user.id,
+      _id: resetToken,
+      user: user._id,
       isActive: true
     });
 
@@ -75,7 +74,8 @@ router.post('/resetpassword', async (req, res) => {
 
     // Find the reset request
     const resetRequest = await ForgotPasswordRequest.findOne({
-      where: { id: token, isActive: true }
+      _id: token,
+      isActive: true
     });
 
     if (!resetRequest) {
@@ -83,7 +83,7 @@ router.post('/resetpassword', async (req, res) => {
     }
 
     // Find the user
-    const user = await User.findByPk(resetRequest.UserId);
+    const user = await User.findById(resetRequest.user);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
